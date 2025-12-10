@@ -1,0 +1,242 @@
+# Audit Logger Configuration
+server:
+  port: 8081
+  host: "0.0.0.0"
+  read_timeout: 10s
+  write_timeout: 30s
+  idle_timeout: 120s
+
+kafka:
+  brokers:
+    - "localhost:9092"
+  topic: "agentic-audit-logs"
+  group_id: "audit-consumer"
+  
+  consumer:
+    min_bytes: 10240  # 10KB
+    max_bytes: 10485760  # 10MB
+    max_wait: 1s
+    commit_interval: 1s
+    start_offset: "latest"
+    isolation_level: "read_committed"
+    
+  producer:
+    required_acks: -1  # all replicas
+    compression: "snappy"
+    batch_size: 100
+    batch_timeout: 1s
+    linger_ms: 10
+
+storage:
+  # Multiple storage backends can be configured
+  backends:
+    - type: "elasticsearch"
+      enabled: true
+      url: "http://localhost:9200"
+      index_prefix: "audit-logs-"
+      batch_size: 100
+      flush_interval: "5s"
+      username: ""
+      password: ""
+      
+    - type: "s3"
+      enabled: false
+      bucket: "agentic-audit-logs"
+      region: "us-east-1"
+      prefix: "audit/"
+      batch_size: 1000
+      flush_interval: "30s"
+      
+    - type: "postgres"
+      enabled: false
+      host: "localhost"
+      port: 5432
+      database: "audit_logs"
+      username: "audit_user"
+      password: ""
+      table: "audit_events"
+      batch_size: 500
+      flush_interval: "10s"
+      
+    - type: "file"
+      enabled: true
+      path: "/var/log/audit/audit.log"
+      max_size_mb: 100
+      max_backups: 10
+      max_age_days: 30
+      compress: true
+
+exporters:
+  # Export to external systems
+  - type: "splunk"
+    enabled: false
+    url: "https://splunk.example.com:8088"
+    token: ""
+    index: "audit"
+    source: "agentic-gateway"
+    sourcetype: "json"
+    batch_size: 100
+    flush_interval: "5s"
+    
+  - type: "datadog"
+    enabled: false
+    url: "https://http-intake.logs.datadoghq.com/v1/input"
+    api_key: ""
+    service: "agentic-gateway"
+    source: "go"
+    tags:
+      - "env:production"
+      - "service:agentic-gateway"
+    batch_size: 100
+    flush_interval: "5s"
+    
+  - type: "newrelic"
+    enabled: false
+    url: "https://log-api.newrelic.com/log/v1"
+    license_key: ""
+    batch_size: 100
+    flush_interval: "5s"
+
+processing:
+  batch_size: 100
+  batch_timeout: "5s"
+  workers: 4
+  buffer_size: 1000
+  
+  # Data enrichment
+  enrichment:
+    enabled: true
+    geoip:
+      enabled: true
+      database_path: "/usr/share/GeoIP/GeoLite2-City.mmdb"
+    user_lookup:
+      enabled: true
+      endpoint: "http://user-service:8080/api/v1/users"
+      timeout: "2s"
+    threat_intelligence:
+      enabled: false
+      endpoint: ""
+      timeout: "1s"
+
+transformation:
+  # Field transformations
+  mask_fields:
+    enabled: true
+    fields:
+      - "password"
+      - "token"
+      - "credit_card"
+      - "ssn"
+    mask_char: "*"
+    
+  # Anonymization
+  anonymize:
+    enabled: false
+    fields:
+      - "ip_address"
+      - "email"
+    algorithm: "sha256"
+    salt: "change-this-salt"
+
+compliance:
+  # Compliance rules
+  hipaa:
+    enabled: true
+    max_phi_records_per_query: 1000
+    alert_on_violation: true
+    
+  gdpr:
+    enabled: true
+    data_retention_days: 730  # 2 years
+    anonymize_after_days: 365
+    
+  pci_dss:
+    enabled: true
+    mask_card_numbers: true
+    alert_on_full_card_access: true
+    
+  # Alerting
+  alerts:
+    enabled: true
+    providers:
+      - type: "email"
+        enabled: false
+        smtp_host: "smtp.gmail.com"
+        smtp_port: 587
+        username: ""
+        password: ""
+        from: "alerts@agentic.example.com"
+        to:
+          - "security@agentic.example.com"
+          - "admin@agentic.example.com"
+          
+      - type: "slack"
+        enabled: false
+        webhook_url: ""
+        channel: "#security-alerts"
+        username: "Audit Alert Bot"
+        
+      - type: "pagerduty"
+        enabled: false
+        integration_key: ""
+        service_id: ""
+        
+    rules:
+      - name: "bulk_data_export"
+        condition: "rows_affected > 1000"
+        severity: "high"
+        message: "Bulk data export detected: {user_id} exported {rows_affected} rows from {entity}"
+        
+      - name: "unusual_access_time"
+        condition: "hour(timestamp) between 0 and 5 and user_role != 'admin'"
+        severity: "medium"
+        message: "Unusual access time detected for user {user_id}"
+        
+      - name: "failed_queries"
+        condition: "success = false and count(last_hour) > 10"
+        severity: "low"
+        message: "Multiple failed queries detected for user {user_id}"
+
+monitoring:
+  metrics:
+    enabled: true
+    port: 9091
+    path: "/metrics"
+    
+  health:
+    enabled: true
+    endpoint: "/health"
+    
+  profiling:
+    enabled: false
+    port: 6060
+
+logging:
+  level: "info"
+  format: "json"
+  output: "stdout"
+  
+  # Structured logging fields
+  fields:
+    service: "audit-logger"
+    environment: "production"
+    
+  # File logging
+  file:
+    enabled: false
+    path: "/var/log/audit-logger/audit-logger.log"
+    max_size_mb: 100
+    max_backups: 10
+    max_age_days: 30
+
+retry:
+  max_attempts: 3
+  initial_delay: "100ms"
+  max_delay: "10s"
+  multiplier: 2.0
+
+circuit_breaker:
+  enabled: true
+  failure_threshold: 5
+  reset_timeout: "60s"
+  half_open_max_requests: 3

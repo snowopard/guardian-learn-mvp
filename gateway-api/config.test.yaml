@@ -1,0 +1,70 @@
+# Test Configuration
+server:
+  port: 8080
+  host: "0.0.0.0"
+  read_timeout: 5s
+  write_timeout: 10s
+  idle_timeout: 60s
+
+database:
+  mysql:
+    host: "mysql-test:3306"
+    username: "testuser"
+    password: "testpass"
+    database: "agentic_gateway_test"
+    max_open_conns: 10
+    max_idle_conns: 2
+    conn_max_lifetime: 5m
+  redis:
+    host: "redis-test:6379"
+    password: ""
+    db: 0
+    pool_size: 5
+
+security:
+  jwt_secret: "test-secret-key-change-in-production"
+  token_expiry: "1h"
+  cors_allowed_origins:
+    - "http://localhost:3000"
+    - "http://localhost:8080"
+
+opa:
+  url: "http://policy-engine-test:8181"
+  timeout: 2s
+
+kafka:
+  brokers:
+    - "kafka-test:9092"
+  topic: "agentic-audit-logs"
+  group_id: "test-audit-consumer"
+
+logging:
+  level: "debug"
+  format: "console"
+  output: "stdout"
+
+metrics:
+  enabled: false
+  port: 9090
+  path: "/metrics"
+
+cache:
+  enabled: true
+  ttl: 1m
+  max_size: 1000
+
+rate_limit:
+  enabled: false
+  requests_per_second: 1000
+  burst_size: 5000
+
+compliance:
+  hipaa:
+    enabled: false
+    max_phi_records: 100
+  gdpr:
+    enabled: false
+    data_retention_days: 7
+  pci_dss:
+    enabled: false
+    mask_card_numbers: false

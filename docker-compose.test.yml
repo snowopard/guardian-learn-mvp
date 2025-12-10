@@ -1,0 +1,151 @@
+version: '3.8'
+
+services:
+  # Test database
+  mysql-test:
+    image: mysql:8.0
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: testroot
+      MYSQL_DATABASE: agentic_gateway_test
+      MYSQL_USER: testuser
+      MYSQL_PASSWORD: testpass
+    ports:
+      - "3308:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+    networks:
+      - test-network
+
+  # Test Redis
+  redis-test:
+    image: redis:7-alpine
+    ports:
+      - "6381:6379"
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - test-network
+
+  # Test Kafka
+  zookeeper-test:
+    image: confluentinc/cp-zookeeper:7.4.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - test-network
+
+  kafka-test:
+    image: confluentinc/cp-kafka:7.4.0
+    depends_on:
+      - zookeeper-test
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-test:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-test:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports:
+      - "9093:9092"
+    networks:
+      - test-network
+
+  # Integration test runner
+  integration-tests:
+    build:
+      context: ./gateway-api
+      dockerfile: Dockerfile.test
+    environment:
+      - DB_HOST=mysql-test
+      - DB_USER=testuser
+      - DB_PASSWORD=testpass
+      - DB_NAME=agentic_gateway_test
+      - REDIS_HOST=redis-test
+      - KAFKA_BROKERS=kafka-test:9092
+      - GO_ENV=test
+    depends_on:
+      mysql-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      kafka-test:
+        condition: service_started
+    volumes:
+      - ./gateway-api:/app
+      - go-test-cache:/go/pkg/mod
+    networks:
+      - test-network
+    command: go test ./... -tags=integration -v
+
+  # Load test runner
+  load-tests:
+    build:
+      context: ./scripts
+      dockerfile: Dockerfile.loadtest
+    environment:
+      - GATEWAY_URL=http://gateway-test:8080
+      - TEST_DURATION=60s
+      - CONCURRENT_USERS=10
+    depends_on:
+      - gateway-test
+    networks:
+      - test-network
+    command: k6 run /scripts/load-test.js
+
+  # Test gateway instance
+  gateway-test:
+    build:
+      context: ./gateway-api
+      dockerfile: Dockerfile.test
+    ports:
+      - "8082:8080"
+    environment:
+      - CONFIG_PATH=/app/config.test.yaml
+      - DB_HOST=mysql-test
+      - DB_USER=testuser
+      - DB_PASSWORD=testpass
+      - DB_NAME=agentic_gateway_test
+      - REDIS_HOST=redis-test
+      - KAFKA_BROKERS=kafka-test:9092
+      - OPA_URL=http://policy-engine-test:8181
+      - GO_ENV=test
+    depends_on:
+      mysql-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      kafka-test:
+        condition: service_started
+      policy-engine-test:
+        condition: service_started
+    volumes:
+      - ./gateway-api/config.test.yaml:/app/config.test.yaml
+    networks:
+      - test-network
+    command: go run cmd/gateway/main.go
+
+  # Test policy engine
+  policy-engine-test:
+    build:
+      context: ./policy-engine
+      dockerfile: Dockerfile.test
+    ports:
+      - "8182:8181"
+    volumes:
+      - ./policy-engine/policies:/policies
+    networks:
+      - test-network
+    command: go run main.go
+
+networks:
+  test-network:
+    driver: bridge
+
+volumes:
+  go-test-cache:

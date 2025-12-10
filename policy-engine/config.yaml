@@ -1,0 +1,122 @@
+# Policy Engine Configuration
+server:
+  port: 8181
+  host: "0.0.0.0"
+  read_timeout: 10s
+  write_timeout: 30s
+  idle_timeout: 120s
+
+storage:
+  type: "file"  # file, s3, git
+  path: "./policies"
+  
+  # For S3 storage
+  s3:
+    bucket: "agentic-policies"
+    region: "us-east-1"
+    prefix: "policies/"
+  
+  # For Git storage
+  git:
+    repo: "https://github.com/yourcompany/agentic-policies.git"
+    branch: "main"
+    path: "policies/"
+
+bundles:
+  enabled: true
+  polling_interval: "30s"
+  persist: true
+  persistence_directory: "/tmp/opa/bundles"
+
+decision_logs:
+  enabled: true
+  service: "console"
+  reporting:
+    min_delay_seconds: 300
+    max_delay_seconds: 600
+  console: true
+  
+  # For remote decision logging
+  # remote:
+  #   url: "https://logging.example.com/v1/logs"
+  #   credentials:
+  #     bearer:
+  #       token: "secret-token"
+
+status:
+  enabled: true
+  service: "console"
+  console: true
+  
+  # For remote status reporting
+  # remote:
+  #   url: "https://status.example.com/v1/status"
+  #   credentials:
+  #     bearer:
+  #       token: "secret-token"
+
+plugins:
+  discovery:
+    enabled: true
+    service: "console"
+  
+  bundle:
+    enabled: true
+    service: "local"
+    polling:
+      min_delay_seconds: 60
+      max_delay_seconds: 120
+
+logging:
+  level: "info"
+  format: "json"
+  output: "stdout"
+
+  # For file logging
+  # file:
+  #   path: "/var/log/opa/opa.log"
+  #   max_size_mb: 100
+  #   max_backups: 3
+  #   max_age_days: 30
+
+security:
+  authentication:
+    enabled: false
+    # token: "secret-auth-token"
+  
+  tls:
+    enabled: false
+    # cert_file: "/path/to/cert.pem"
+    # key_file: "/path/to/key.pem"
+    # ca_cert_file: "/path/to/ca.pem"
+
+metrics:
+  enabled: true
+  prometheus: true
+  path: "/metrics"
+
+profiling:
+  enabled: false
+  cpu: false
+  memory: false
+  block: false
+  mutex: false
+  trace: false
+
+policies:
+  default_decision: "/system/main"
+  query_cache_size: 256
+  strict_mode: false
+  
+  rego:
+    strict_builtin_errors: true
+    enable_print: false
+    import_limits:
+      max_height: 100
+    runtime:
+      skip_schema_validation: false
+
+runtime:
+  go_routines: 100
+  history_size: 5
+  diagnostics_buffer_size: 100

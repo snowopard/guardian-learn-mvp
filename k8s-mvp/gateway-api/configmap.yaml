@@ -1,0 +1,146 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentic-gateway-config
+  namespace: agentic-platform
+  labels:
+    app.kubernetes.io/name: agentic-gateway
+    app.kubernetes.io/instance: production
+data:
+  config.yaml: |
+    server:
+      port: 8080
+      host: "0.0.0.0"
+      read_timeout: 10s
+      write_timeout: 30s
+      idle_timeout: 120s
+    
+    database:
+      mysql:
+        host: "${DB_HOST}"
+        username: "${DB_USERNAME}"
+        password: "${DB_PASSWORD}"
+        database: "agentic_gateway"
+        max_open_conns: 25
+        max_idle_conns: 5
+        conn_max_lifetime: 5m
+      redis:
+        host: "${REDIS_HOST}"
+        password: "${REDIS_PASSWORD}"
+        db: 0
+        pool_size: 10
+    
+    security:
+      jwt_secret: "${JWT_SECRET}"
+      token_expiry: 24h
+      cors_allowed_origins:
+        - "https://dashboard.agentic.example.com"
+        - "http://localhost:3000"
+    
+    opa:
+      url: "http://policy-engine:8181"
+      timeout: 5s
+    
+    kafka:
+      brokers:
+        - "kafka-broker:9092"
+      topic: "agentic-audit-logs"
+      group_id: "audit-consumer"
+    
+    logging:
+      level: "info"
+      format: "json"
+      output: "stdout"
+    
+    metrics:
+      enabled: true
+      port: 9090
+      path: "/metrics"
+    
+    cache:
+      enabled: true
+      ttl: 5m
+      max_size: 10000
+    
+    rate_limit:
+      enabled: true
+      requests_per_second: 100
+      burst_size: 500
+    
+    compliance:
+      hipaa:
+        enabled: true
+        max_phi_records: 1000
+      gdpr:
+        enabled: true
+        data_retention_days: 730
+      pci_dss:
+        enabled: true
+        mask_card_numbers: true
+---
+# Policy configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentic-gateway-policies
+  namespace: agentic-platform
+data:
+  allowed_entities.json: |
+    {
+      "users": ["id", "email", "username", "full_name", "role", "created_at", "is_active"],
+      "orders": ["id", "user_id", "amount", "status", "created_at", "updated_at"],
+      "products": ["id", "name", "description", "price", "category", "stock", "created_at"],
+      "audit_logs": ["id", "user_id", "action", "entity", "timestamp", "success"]
+    }
+  
+  query_limits.json: |
+    {
+      "max_limit": 1000,
+      "default_limit": 100,
+      "max_fields": 20,
+      "timeout_seconds": 30
+    }
+  
+  rate_limits.json: |
+    {
+      "ai_agent": {
+        "requests_per_second": 10,
+        "burst_size": 100
+      },
+      "admin": {
+        "requests_per_second": 100,
+        "burst_size": 1000
+      },
+      "analyst": {
+        "requests_per_second": 50,
+        "burst_size": 500
+      },
+      "viewer": {
+        "requests_per_second": 5,
+        "burst_size": 50
+      }
+    }
+---
+# Nginx configuration for ingress controller
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: ingress-nginx
+data:
+  proxy-body-size: "10m"
+  proxy-connect-timeout: "60"
+  proxy-read-timeout: "60"
+  proxy-send-timeout: "60"
+  client-max-body-size: "10m"
+  keepalive-timeout: "75s"
+  upstream-keepalive-connections: "100"
+  upstream-keepalive-requests: "1000"
+  upstream-keepalive-timeout: "60s"
+  use-gzip: "true"
+  gzip-types: "application/json application/javascript text/css text/javascript"
+  enable-cors: "true"
+  cors-allow-origin: "*"
+  cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+  cors-allow-headers: "DNT,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Range,Authorization"
+  cors-allow-credentials: "true"

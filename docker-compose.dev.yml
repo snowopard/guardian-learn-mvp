@@ -1,0 +1,178 @@
+version: '3.8'
+
+services:
+  # Gateway API (development)
+  gateway-api-dev:
+    build:
+      context: ./gateway-api
+      dockerfile: Dockerfile.dev
+    ports:
+      - "8080:8080"
+      - "2345:2345" # Debug port
+    environment:
+      - CONFIG_PATH=/app/config/config.yaml
+      - DB_HOST=mysql-dev
+      - REDIS_HOST=redis-dev
+      - OPA_URL=http://policy-engine-dev:8181
+      - LOG_LEVEL=debug
+      - GO_ENV=development
+    volumes:
+      - ./gateway-api:/app
+      - go-mod-cache:/go/pkg/mod
+    depends_on:
+      mysql-dev:
+        condition: service_healthy
+      redis-dev:
+        condition: service_healthy
+    networks:
+      - agentic-dev-network
+    command: air -c .air.toml
+
+  # Policy Engine (development)
+  policy-engine-dev:
+    build:
+      context: ./policy-engine
+      dockerfile: Dockerfile.dev
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./policy-engine:/app
+      - policy-engine-mod-cache:/go/pkg/mod
+    networks:
+      - agentic-dev-network
+    command: go run main.go
+
+  # MySQL Development
+  mysql-dev:
+    image: mysql:8.0
+    command: --default-authentication-plugin=mysql_native_password --sql-mode=""
+    environment:
+      - MYSQL_ROOT_PASSWORD=devroot
+      - MYSQL_DATABASE=agentic_gateway_dev
+      - MYSQL_USER=devuser
+      - MYSQL_PASSWORD=devpass
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-dev-data:/var/lib/mysql
+      - ./gateway-api/internal/database/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+    networks:
+      - agentic-dev-network
+
+  # Redis Development
+  redis-dev:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-dev-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentic-dev-network
+
+  # Dashboard Development
+  dashboard-dev:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8080
+      - VITE_WS_URL=ws://localhost:8080
+      - NODE_ENV=development
+    volumes:
+      - ./dashboard:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - gateway-api-dev
+    networks:
+      - agentic-dev-network
+    command: npm run dev
+
+  # MailHog for email testing
+  mailhog-dev:
+    image: mailhog/mailhog:latest
+    ports:
+      - "8025:8025" # Web UI
+      - "1025:1025" # SMTP server
+    networks:
+      - agentic-dev-network
+
+  # LocalStack for AWS services testing
+  localstack-dev:
+    image: localstack/localstack:latest
+    ports:
+      - "4566:4566" # LocalStack endpoint
+    environment:
+      - SERVICES=s3,sqs,sns,secretsmanager
+      - DEBUG=1
+      - DATA_DIR=/tmp/localstack/data
+    volumes:
+      - localstack-data:/tmp/localstack
+      - ./localstack:/docker-entrypoint-initaws.d
+    networks:
+      - agentic-dev-network
+
+  # MinIO for S3-compatible storage
+  minio-dev:
+    image: minio/minio:latest
+    ports:
+      - "9000:9000" # API
+      - "9001:9001" # Console
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - minio-dev-data:/data
+    command: server /data --console-address ":9001"
+    networks:
+      - agentic-dev-network
+
+  # Test data generator
+  test-data-generator:
+    build:
+      context: ./scripts
+      dockerfile: Dockerfile.test-data
+    environment:
+      - DB_HOST=mysql-dev
+      - DB_USER=devuser
+      - DB_PASSWORD=devpass
+      - DB_NAME=agentic_gateway_dev
+    depends_on:
+      mysql-dev:
+        condition: service_healthy
+    networks:
+      - agentic-dev-network
+    command: python generate_test_data.py
+
+  # Development tools container
+  dev-tools:
+    image: alpine:3.18
+    volumes:
+      - ./:/workspace
+    networks:
+      - agentic-dev-network
+    command: tail -f /dev/null
+
+volumes:
+  mysql-dev-data:
+  redis-dev-data:
+  go-mod-cache:
+  policy-engine-mod-cache:
+  localstack-data:
+  minio-dev-data:
+
+networks:
+  agentic-dev-network:
+    driver: bridge
